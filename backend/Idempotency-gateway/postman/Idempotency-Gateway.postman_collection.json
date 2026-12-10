@@ -1,0 +1,199 @@
+{
+  "info": {
+    "name": "FinSafe Idempotency Gateway",
+    "description": "Postman collection for testing FinSafe's Pay-Once Idempotency Gateway scenarios (happy path, cache-hit replay, payload conflict, validation errors, and audit logs).",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    {
+      "key": "base_url",
+      "value": "http://127.0.0.1:8000"
+    }
+  ],
+  "item": [
+    {
+      "name": "0. Health Check",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": {
+          "raw": "{{base_url}}/health",
+          "host": ["{{base_url}}"],
+          "path": ["health"]
+        },
+        "description": "Verify the FastAPI service is running. Expected: 200 OK with {\"status\": \"ok\"}."
+      }
+    },
+    {
+      "name": "1. Scenario A - First Payment (Happy Path)",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "key": "Idempotency-Key",
+            "value": "pay-demo-001"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"amount\": 100,\n  \"currency\": \"GHS\"\n}"
+        },
+        "url": {
+          "raw": "{{base_url}}/process-payment",
+          "host": ["{{base_url}}"],
+          "path": ["process-payment"]
+        },
+        "description": "First payment for key 'pay-demo-001'. Expected: ~2s delay, 200 OK, header X-Cache-Hit: false, message 'Charged 100 GHS'."
+      }
+    },
+    {
+      "name": "2. Scenario B - Duplicate Retry (Same Key & Payload)",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "key": "Idempotency-Key",
+            "value": "pay-demo-001"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"amount\": 100,\n  \"currency\": \"GHS\"\n}"
+        },
+        "url": {
+          "raw": "{{base_url}}/process-payment",
+          "host": ["{{base_url}}"],
+          "path": ["process-payment"]
+        },
+        "description": "Run immediately after Scenario A. Expected: instant response (no 2s delay), 200 OK, exact same JSON body (same transaction_id), and header X-Cache-Hit: true."
+      }
+    },
+    {
+      "name": "3. Scenario C - Conflict (Same Key, Different Payload)",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "key": "Idempotency-Key",
+            "value": "pay-demo-001"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"amount\": 500,\n  \"currency\": \"GHS\"\n}"
+        },
+        "url": {
+          "raw": "{{base_url}}/process-payment",
+          "host": ["{{base_url}}"],
+          "path": ["process-payment"]
+        },
+        "description": "Reuses 'pay-demo-001' with amount 500 instead of 100. Expected: 409 Conflict with {\"detail\": \"Idempotency key already used for a different request body.\"}."
+      }
+    },
+    {
+      "name": "4. Validation - Missing Idempotency-Key Header",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"amount\": 100,\n  \"currency\": \"GHS\"\n}"
+        },
+        "url": {
+          "raw": "{{base_url}}/process-payment",
+          "host": ["{{base_url}}"],
+          "path": ["process-payment"]
+        },
+        "description": "Omits Idempotency-Key header. Expected: 400 Bad Request."
+      }
+    },
+    {
+      "name": "5. Validation - Invalid Amount (>2 Decimal Places)",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "key": "Idempotency-Key",
+            "value": "pay-invalid-amount-001"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"amount\": 10.123,\n  \"currency\": \"GHS\"\n}"
+        },
+        "url": {
+          "raw": "{{base_url}}/process-payment",
+          "host": ["{{base_url}}"],
+          "path": ["process-payment"]
+        },
+        "description": "Amount with more than 2 decimal places is rejected rather than silently rounded. Expected: 422 Unprocessable Entity."
+      }
+    },
+    {
+      "name": "6. Validation - Unsupported Currency",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "key": "Idempotency-Key",
+            "value": "pay-invalid-currency-001"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"amount\": 100,\n  \"currency\": \"XYZ\"\n}"
+        },
+        "url": {
+          "raw": "{{base_url}}/process-payment",
+          "host": ["{{base_url}}"],
+          "path": ["process-payment"]
+        },
+        "description": "Unsupported currency code. Expected: 422 Unprocessable Entity."
+      }
+    },
+    {
+      "name": "7. Developer's Choice - Inspect Audit Logs",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": {
+          "raw": "{{base_url}}/audit-logs?idempotency_key=pay-demo-001",
+          "host": ["{{base_url}}"],
+          "path": ["audit-logs"],
+          "query": [
+            {
+              "key": "idempotency_key",
+              "value": "pay-demo-001"
+            }
+          ]
+        },
+        "description": "Retrieve append-only audit trail events for 'pay-demo-001' (PAYMENT_PROCESSED, CACHE_HIT_REPLAYED, KEY_PAYLOAD_CONFLICT). Expected: 200 OK."
+      }
+    }
+  ]
+}
